@@ -110,6 +110,11 @@ enum AudioDevices {
         return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
+    /// Whether the chosen output, or the system default for nil, is a Bluetooth device.
+    static func isBluetoothOutput(uid: String?) -> Bool {
+        (uid.flatMap(deviceID(forUID:)) ?? defaultOutputDevice()).map(isBluetooth) ?? false
+    }
+
     struct OutputTiming {
         var name = ""
         var transport = ""

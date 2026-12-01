@@ -69,6 +69,7 @@ you press.
 | `Synth.swift` | The duck |
 | `Resources/Sounds` | Switch recordings from [kbsim](https://github.com/tplai/kbsim), MIT licensed |
 | `AudioMixer.swift` | Audio engine with a hand-written voice mixer |
+| `GameMode.swift` | Holds macOS Game Mode on for the opt-in low-latency Bluetooth setting (needs Xcode) |
 | `KeyTap.swift` | Listen-only event tap on its own thread |
 | `Player.swift` | Maps input events to sounds |
 | `AppState.swift` | Settings, permission, sleep triggers |

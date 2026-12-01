@@ -20,6 +20,14 @@ enum Main {
             print("after: CG", CGPreflightListenEventAccess(), "IOHID", IOHIDCheckAccess(kIOHIDRequestTypeListenEvent).rawValue)
             exit(0)
         }
+        if CommandLine.arguments.contains("--gamemode") {
+            // Forces Game Mode on for five seconds and hands it back, to check the switch works.
+            print("gamepolicyctl:", GameMode.tool?.path ?? "not found (needs Xcode)")
+            GameMode.set(forced: true)
+            sleep(5)
+            GameMode.releaseNow()
+            exit(0)
+        }
         if CommandLine.arguments.contains("--bench") {
             Bench.run()
             exit(0)
@@ -77,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppState.shared.flush()
+        AppState.shared.releaseGameMode()
     }
 }
 

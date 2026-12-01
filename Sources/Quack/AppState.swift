@@ -36,7 +36,12 @@ final class AppState: ObservableObject {
         didSet {
             defaults.set(outputUID, forKey: "outputUID")
             player.mixer.setOutputDevice(uid: outputUID)
+            refreshGameMode()
         }
+    }
+    /// Holds macOS Game Mode on while Quack plays through Bluetooth. See `GameMode`.
+    @Published var lowLatencyBluetooth: Bool {
+        didSet { defaults.set(lowLatencyBluetooth, forKey: "lowLatencyBluetooth"); refreshGameMode() }
     }
     @Published var sleepOnMic: Bool { didSet { defaults.set(sleepOnMic, forKey: "sleepOnMic"); refreshSleep() } }
     @Published var sleepApps: [SleepApp] {
@@ -107,6 +112,7 @@ final class AppState: ObservableObject {
         pitchVariation = defaults.double(forKey: "pitchVariation")
         tones = (defaults.dictionary(forKey: "tones") as? [String: [Double]]) ?? [:]
         outputUID = defaults.string(forKey: "outputUID")
+        lowLatencyBluetooth = defaults.bool(forKey: "lowLatencyBluetooth")
         sleepOnMic = defaults.bool(forKey: "sleepOnMic")
         sleepApps = (defaults.stringArray(forKey: "sleepApps") ?? []).compactMap { entry in
             let parts = entry.split(separator: "|", maxSplits: 1).map(String.init)
@@ -141,6 +147,7 @@ final class AppState: ObservableObject {
         // always a switch to turn on there.
         if !hasPermission { KeyTap.requestPermission() }
         refreshSleep()
+        refreshGameMode()
         if isActive { player.mixer.warm() }
 
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
@@ -168,6 +175,11 @@ final class AppState: ObservableObject {
         stats.save()
     }
 
+    /// Called as Quack quits, so Game Mode is never left forced on behind it.
+    func releaseGameMode() {
+        GameMode.releaseNow()
+    }
+
     // MARK: Permission
 
     func checkPermission() {
@@ -192,6 +204,7 @@ final class AppState: ObservableObject {
 
     func relaunch() {
         flush()
+        releaseGameMode()
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
         task.arguments = ["-c", "sleep 0.5; open \"$0\"", Bundle.main.bundlePath]
@@ -231,6 +244,16 @@ final class AppState: ObservableObject {
         if ticks % 5 == 0 { stats.save() }
         if !hasPermission { checkPermission() }
         if sleepOnMic && ticks % 2 == 0 { refreshSleep() }
+        // Headphones connecting or disconnecting is noticed here.
+        if lowLatencyBluetooth && ticks % 2 == 0 { refreshGameMode() }
+    }
+
+    /// Game Mode follows the output device and the main switch only. It deliberately ignores
+    /// typing pauses and Quack falling asleep, because each change of Game Mode can make
+    /// whatever is playing skip for a moment.
+    private func refreshGameMode() {
+        GameMode.set(forced: lowLatencyBluetooth && enabled && hasPermission
+            && AudioDevices.isBluetoothOutput(uid: outputUID))
     }
 
     private func refreshSleep() {
@@ -263,5 +286,6 @@ final class AppState: ObservableObject {
             toneX: Float(t.first ?? 0),
             toneY: Float(t.last ?? 0)))
         tap.setEnabled(isActive)
+        refreshGameMode()
     }
 }

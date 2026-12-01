@@ -176,7 +176,7 @@ private struct SoundTab: View {
                     Slider(value: $state.pitchVariation, in: 0...0.12).frame(width: 220)
                 }
             }
-            Section("Output") {
+            Section {
                 Picker("Play through", selection: Binding(
                     get: { state.outputUID ?? "" },
                     set: { state.outputUID = $0.isEmpty ? nil : $0 })
@@ -187,6 +187,14 @@ private struct SoundTab: View {
                         Text(device.name).tag(device.uid)
                     }
                 }
+                Toggle("Low latency on Bluetooth", isOn: $state.lowLatencyBluetooth)
+                    .disabled(!GameMode.isAvailable)
+            } header: {
+                Text("Output")
+            } footer: {
+                Text(GameMode.isAvailable
+                    ? "Holds macOS Game Mode on while Quack plays through Bluetooth headphones. On AirPods, keys are heard after about 60 ms instead of 190 ms. Game Mode gives background tasks lower priority, and audio may skip for a moment when headphones connect or disconnect."
+                    : "Low latency on Bluetooth needs Xcode installed. It works by holding macOS Game Mode on, and macOS only lets a tool inside Xcode do that.")
             }
         }
         .formStyle(.grouped)
