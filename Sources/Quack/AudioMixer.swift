@@ -33,6 +33,12 @@ final class MixCore {
     private let latencyToOutput: UnsafeMutablePointer<UInt64>
     private var latencyCount = 0
 
+    /// Host ticks a voice may wait for the engine before it is dropped instead of played.
+    /// Zero never drops. Only a waking engine makes a voice wait this long: a click that
+    /// arrives well after its key is worse than no click, and every key typed during a slow
+    /// wake-up (Bluetooth) would otherwise sound at the same instant.
+    var staleTicks: UInt64 = 0
+
     func drainLatencies() -> [(toRender: UInt64, toOutput: UInt64)] {
         os_unfair_lock_lock(lock)
         let out = (0..<latencyCount).map { (latencyToRender[$0], latencyToOutput[$0]) }
@@ -135,10 +141,15 @@ final class MixCore {
             guard let data = voices[v].data else { continue }
             var voice = voices[v]
             if voice.triggerHost != 0 {
+                let waited = mach_absolute_time() &- voice.triggerHost
                 if latencyCount < latencyCapacity {
-                    latencyToRender[latencyCount] = mach_absolute_time() &- voice.triggerHost
+                    latencyToRender[latencyCount] = waited
                     latencyToOutput[latencyCount] = outputHost > voice.triggerHost ? outputHost - voice.triggerHost : 0
                     latencyCount += 1
+                }
+                if staleTicks != 0 && waited > staleTicks {
+                    voices[v].data = nil
+                    continue
                 }
                 voice.triggerHost = 0
             }
@@ -188,7 +199,18 @@ final class AudioMixer {
     /// The engine is paused after this long without input, so Quack never keeps the Mac or
     /// the headphones awake. Restarting it is the slowest thing Quack does (10-60 ms), so the
     /// pause is long enough that ordinary gaps in typing don't hit it.
-    private let idleSeconds = 30.0
+    private var idleSeconds = wiredIdleSeconds
+    private static let wiredIdleSeconds = 30.0
+    /// Bluetooth headphones take far longer to wake, long enough to lose the first keys after
+    /// a pause, so the engine stays up through reading and thinking gaps as well.
+    private static let bluetoothIdleSeconds = 300.0
+
+    /// Longest a key may wait for a waking engine and still be played.
+    /// Waking AirPods measures 45-70 ms, which should still play.
+    private static let staleSeconds = 0.1
+
+    /// Share of each IO cycle Quack asks for on Bluetooth, about 1 ms of a 5.3 ms cycle.
+    private static let bluetoothCycleUsage: Float32 = 0.2
 
     /// Requested IO buffer. Each key waits half a buffer on average and a full one at worst,
     /// so this is kept small; devices that can't go this low (Bluetooth) use their own minimum.
@@ -210,6 +232,9 @@ final class AudioMixer {
             try? engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
             return
         }
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        core.staleTicks = UInt64(Self.staleSeconds * 1e9 * Double(timebase.denom) / Double(timebase.numer))
 
         NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
@@ -255,6 +280,11 @@ final class AudioMixer {
         control.sync {
             (deviceUID.flatMap(AudioDevices.deviceID(forUID:)) ?? AudioDevices.defaultOutputDevice()).map(AudioDevices.timing)
         }
+    }
+
+    /// The device in use, for diagnostics.
+    func outputDeviceID() -> AudioDeviceID? {
+        control.sync { deviceUID.flatMap(AudioDevices.deviceID(forUID:)) ?? AudioDevices.defaultOutputDevice() }
     }
 
     /// Stops the engine and waits for it, so a benchmark can time a cold start.
@@ -345,6 +375,14 @@ final class AudioMixer {
         // A small hardware buffer is the main thing that keeps latency down. It has to be set
         // on the device itself; setting it on the engine's output unit doesn't stick.
         if let device = wanted { AudioDevices.setBufferSize(device, frames: Self.bufferFrames) }
+        // Bluetooth won't go below a 256-frame buffer (5.3 ms), so there the render is asked
+        // for late in each cycle instead, which measures about 4.5 ms quicker on AirPods.
+        // Smaller buffers keep the whole cycle: a fifth of 0.7 ms is too little to rely on.
+        let bluetooth = wanted.map(AudioDevices.isBluetooth) == true
+        if let device = wanted {
+            AudioDevices.setIOCycleUsage(device, fraction: bluetooth ? Self.bluetoothCycleUsage : 1)
+        }
+        idleSeconds = bluetooth ? Self.bluetoothIdleSeconds : Self.wiredIdleSeconds
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
     }
 }

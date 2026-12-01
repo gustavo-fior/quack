@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// `Quack --bench` measures how long a key press takes to become sound.
 ///
@@ -90,6 +91,10 @@ enum Bench {
 
 
         func measure() {
+            let overloads = OSAllocatedUnfairLock(initialState: 0)
+            if let device = mixer.outputDeviceID() {
+                AudioDevices.onOverload(device) { overloads.withLock { $0 += 1 } }
+            }
             // Cold: the engine is stopped, as it is after a pause in typing.
             var cold: [Double] = []
             for _ in 0..<6 {
@@ -98,12 +103,14 @@ enum Bench {
                 _ = mixer.core.drainLatencies()
                 press()
                 usleep(900_000)
+                // A wait past AudioMixer's stale limit means that key was dropped, not played late.
                 cold += mixer.core.drainLatencies().prefix(1).map { ms($0.toRender) }
             }
 
             // Warm: the engine is already running, as it is while typing.
             press()
             usleep(500_000)
+            let startOverloads = overloads.withLock { n in defer { n = 0 }; return n }
             _ = mixer.core.drainLatencies()
             lock.lock()
             tapDelay = []
@@ -139,6 +146,7 @@ enum Bench {
             summary("voice queued -> due at device", warm.map { ms($0.toOutput) })
             summary("voice queued -> mixed (cold start)", cold)
             print(String(format: "  idle cost with the engine running   %.2f%% of one core", idleCPU))
+            print("  missed render deadlines while running \(overloads.withLock { $0 }), during the 7 engine starts \(startOverloads)")
         }
 
         let only = CommandLine.arguments.firstIndex(of: "--device").flatMap {

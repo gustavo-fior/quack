@@ -87,6 +87,29 @@ enum AudioDevices {
         AudioObjectSetPropertyData(device, &set, 0, nil, UInt32(MemoryLayout<UInt32>.size), &wanted)
     }
 
+    /// Tells the device what fraction of each IO cycle this app needs to render. With less
+    /// than the whole cycle, the device wakes the render later, closer to when the buffer is
+    /// due, so a key waits that much less. Quack's render takes microseconds.
+    static func setIOCycleUsage(_ device: AudioDeviceID, fraction: Float32) {
+        var addr = address(kAudioDevicePropertyIOCycleUsage, scope: kAudioObjectPropertyScopeOutput)
+        var value = fraction
+        AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
+    }
+
+    /// Calls the handler each time this app's render misses its deadline on the device,
+    /// which is heard as a click or dropout.
+    static func onOverload(_ device: AudioDeviceID, _ handler: @escaping () -> Void) {
+        var addr = address(kAudioDeviceProcessorOverload)
+        AudioObjectAddPropertyListenerBlock(device, &addr, DispatchQueue.global(qos: .userInitiated)) { _, _ in
+            handler()
+        }
+    }
+
+    static func isBluetooth(_ device: AudioDeviceID) -> Bool {
+        let transport = uint32(device, kAudioDevicePropertyTransportType) ?? 0
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
     struct OutputTiming {
         var name = ""
         var transport = ""
