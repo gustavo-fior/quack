@@ -2,6 +2,16 @@
 
 A macOS menu bar app that plays mechanical keyboard sounds as you type.
 
+## Download
+
+[Download Quack.dmg](https://github.com/gustavo-fior/quack/releases/latest/download/Quack.dmg)
+(Apple silicon, macOS 26 or later)
+
+Open the disk image and drag Quack to Applications. Quack isn't notarized, so
+the first time you open it macOS will refuse: go to System Settings, Privacy &
+Security, scroll down and click Open Anyway. Then allow Input Monitoring when
+Quack asks for it.
+
 ## Send to your clanker
 
 Copy this into Claude Code, Codex or any other coding agent on your Mac:
@@ -32,6 +42,12 @@ prompt comes back cleanly). To avoid that, sign with a real identity:
 
 ```sh
 QUACK_SIGN_IDENTITY="Apple Development: …" ./scripts/build-app.sh --run
+```
+
+To package a disk image for a release (`build/Quack.dmg`):
+
+```sh
+./scripts/make-dmg.sh
 ```
 
 ## What it does
